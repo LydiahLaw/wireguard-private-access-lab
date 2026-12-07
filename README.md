@@ -359,8 +359,8 @@ I set up an OpenVPN server and client on the same underlay I used for the IPsec 
 |---|---|---|---|
 | Ports | UDP 500 and 4500, plus ESP (protocol 50) | One UDP port (1194 here) | One UDP port (51820 here) |
 | Authentication | Pre-shared key in this lab | Certificates from a CA (TLS) | One key pair per peer |
-| Key exchange | IKEv2 negotiation | TLS handshake, then ECDH | Fixed handshake (Noise) |
-| Where it runs | Kernel (XFRM), with charon for negotiation | User-space daemon on a tun device | Kernel module, with a tun-style interface |
+| Key exchange | IKEv2, negotiated by charon | TLS handshake, then ECDH | Fixed crypto, no negotiation (Curve25519 and ChaCha20-Poly1305, from Part 1) |
+| Where it runs | charon negotiates, and child SAs are installed (seen in `swanctl --list-sas`) | User-space daemon on a `tun0` interface | Kernel module, loaded with `modprobe` in Part 1 |
 | Setup effort in this lab | Medium (swanctl configs) | Highest (CA and certificates first) | Lowest (one config per peer) |
 
 The main trade-off I saw is that OpenVPN takes the most setup, because the CA has to exist before the tunnel does. In return, each user or device has its own certificate, which can be revoked. WireGuard has no certificates, so access control depends on the peers' keys and AllowedIPs.
