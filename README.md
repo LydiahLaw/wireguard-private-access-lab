@@ -335,9 +335,50 @@ I built a site-to-site IPsec tunnel between two gateways, using strongSwan 5.9.1
 - The lab uses placeholder networks and a pre-shared key. It has no firewall policy on the tunnel.
 - Not tested: certificate-based authentication, a second IPsec vendor, and DNS from a client machine rather than a namespace.
 
+## Part 5: OpenVPN, and a comparison with IPsec and WireGuard
+
+I set up an OpenVPN server and client on the same underlay I used for the IPsec test, authenticated with certificates from a private CA. Then I compared the three approaches using what I observed in the lab.
+
+### Setup
+
+- **Certificates:** a CA built with easy-rsa, plus one server certificate and one client certificate signed by it. The CA and private keys stay outside the repo.
+- **Server:** runs in namespace `ipsec-a` on 192.0.2.1, UDP 1194. Tunnel subnet 10.8.0.0/24, with the server at 10.8.0.1.
+- **Client:** runs in namespace `ipsec-b`, gets 10.8.0.2. `remote-cert-tls server` makes it reject any server whose certificate isn't signed by the same CA.
+- **Ciphers:** data channel AES-256-GCM. Key exchange uses ECDH on prime256v1, so the server doesn't need a Diffie-Hellman parameter file.
+- **Configs:** [configs/openvpn/server.conf](configs/openvpn/server.conf) and [configs/openvpn/client1.conf](configs/openvpn/client1.conf). They point to key files on disk and contain no key material.
+
+### Results
+
+- The server and client both reached `Initialization Sequence Completed`, and the client received 10.8.0.2 ![Tunnel addresses and pings through OpenVPN](screenshots/openvpn-01-tunnel-and-ping.png).
+- Three of three pings from the client to 10.8.0.1 succeeded, with round-trip times from 0.375 to 2.71 ms.
+- A tcpdump on the underlay showed UDP packets from 192.0.2.2 to 192.0.2.1 on port 1194. Each ping produced two 108-byte packets, one in each direction ![UDP 1194 capture on the underlay](screenshots/openvpn-02-udp-1194-capture.png).
+
+### Comparison
+
+| | IPsec (IKEv2) | OpenVPN | WireGuard |
+|---|---|---|---|
+| Ports | UDP 500 and 4500, plus ESP (protocol 50) | One UDP port (1194 here) | One UDP port (51820 here) |
+| Authentication | Pre-shared key in this lab | Certificates from a CA (TLS) | One key pair per peer |
+| Key exchange | IKEv2 negotiation | TLS handshake, then ECDH | Fixed handshake (Noise) |
+| Where it runs | Kernel (XFRM), with charon for negotiation | User-space daemon on a tun device | Kernel module, with a tun-style interface |
+| Setup effort in this lab | Medium (swanctl configs) | Highest (CA and certificates first) | Lowest (one config per peer) |
+
+The main trade-off I saw is that OpenVPN takes the most setup, because the CA has to exist before the tunnel does. In return, each user or device has its own certificate, which can be revoked. WireGuard has no certificates, so access control depends on the peers' keys and AllowedIPs.
+
+### Problems and fixes
+
+- **Namespaces lost on WSL restart.** A restart cleared the namespaces and both daemons. I rebuilt a two-namespace network with a veth pair, which OpenVPN needs, without rebuilding the IPsec setup.
+- **`ecdh-curve` warning.** The server log advised using `tls-groups` instead. The config still works, so I left it as it is.
+- **Root-owned log.** The daemon writes its log as root, so I read it with `sudo tail`.
+
+### Limitations
+
+- One client certificate only. I didn't test certificate revocation.
+- Not tested: OpenVPN over TCP, pushed routes for split tunneling, and clients on Windows or Android.
+- The CA key is unencrypted (`nopass`), which is acceptable for a lab and not for production.
+
 ## Still to do
 
-- OpenVPN comparison and an IPsec vs WireGuard write-up
 - Bandwidth and MTU tests (`iperf3`, `tc netem`)
 
 ## Running it again
