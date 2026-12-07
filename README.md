@@ -317,11 +317,12 @@ I built a site-to-site IPsec tunnel between two gateways, using strongSwan 5.9.1
 
 ### Results
 
-- The IKE SA is ESTABLISHED, and the child SA `lan-a-b` is INSTALLED (screenshot `part4-01-ike-established.png`).
+- The IKE SA is ESTABLISHED, and the child SA `lan-a-b` is INSTALLED ![IKE SA established and child SA installed](screenshots/part4-01-ike-established.png)
+
 - A ping from 10.1.0.1 to 10.2.0.1 succeeded. The first packet was lost while the tunnel came up, which is expected with a trap start.
-- A capture filtered for ESP on the underlay showed the encrypted packets between 192.0.2.1 and 192.0.2.2. The ping contents don't appear in that capture (screenshot `part4-02-esp-capture.png`).
+- A capture filtered for ESP on the underlay showed the encrypted packets between 192.0.2.1 and 192.0.2.2. The ping contents don't appear in that capture ![ESP capture on the underlay](screenshots/part4-02-esp-capture.png) 
 - The SA packet counters rose from 2 to 6 in each direction after the ping and DNS tests.
-- **DNS check:** dnsmasq on gateway B answered `host.lab.test` with 10.2.0.50. A query sent from 10.1.0.1 reached gateway B through the tunnel, and the dnsmasq log records it (screenshot `part4-03-dns-through-tunnel.png`).
+- **DNS check:** dnsmasq on gateway B answered `host.lab.test` with 10.2.0.50. A query sent from 10.1.0.1 reached gateway B through the tunnel, and the dnsmasq log records it ![DNS query through the tunnel in the dnsmasq log](screenshots/part4-03-dns-through-tunnel.png)
 
 ### Problems and fixes
 
