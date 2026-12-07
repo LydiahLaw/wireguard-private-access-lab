@@ -5,6 +5,7 @@ A small lab that recreates how connector-based private access works, then extend
 - **Part 1:** A user on a Windows laptop reaches an internal web app through a WireGuard tunnel, without that app being exposed. I broke the setup four ways and diagnosed each one with `wg show`, `tcpdump`, iptables counters, and the Windows routing table.
 - **Part 2:** Keycloak in Docker, where a test user must enter a one-time code from an authenticator app after the password.
 - **Part 3:** A WireGuard tunnel from a Redmi Note 11S (Android 13) to a WireGuard server on Windows, including the network problem that blocked the first attempt.
+- **Part 4:** A strongSwan IPsec site-to-site tunnel between two gateways, with a DNS query across it.
 
 I built this to get hands-on with WireGuard after working with IPsec (IKEv2) tunnels in production.
 
@@ -301,11 +302,42 @@ The phone's Transfer counters show the tunnel passing traffic:
 - **Mirrored networking not available.** WSL reported that mirrored networking needs Windows features missing from this build (19045), so it fell back to NAT.
 - **"Invalid MAC of handshake."** The phone was encrypting to the wrong server public key because I had copied it incorrectly. Copying the key directly from the app, instead of retyping it, fixed the problem. The log then showed the handshake succeeding.
 
+## Part 4: IPsec site-to-site tunnel with strongSwan, and a DNS check
+
+I built a site-to-site IPsec tunnel between two gateways, using strongSwan 5.9.13 and IKEv2 on Ubuntu 24.04 in WSL2. Each gateway runs in its own Linux network namespace, so the lab doesn't need a second machine.
+
+### Setup
+
+- **Gateways:** `ipsec-a` (192.0.2.1) and `ipsec-b` (192.0.2.2), connected by a veth pair as the underlay network.
+- **LANs:** 10.1.0.0/24 behind gateway A and 10.2.0.0/24 behind gateway B, each on a dummy interface.
+- **Authentication:** pre-shared key (PSK), IKEv2.
+- **Ciphers:** IKE uses AES-256, SHA-256, and MODP-2048. ESP uses AES-256 with HMAC-SHA-256-128.
+- **Traffic selected for the tunnel:** 10.1.0.0/24 to 10.2.0.0/24, with `start_action = trap`, so the tunnel comes up when traffic first needs it.
+- **Daemons:** one charon process per gateway. Each gets a private `/run` and `/etc/swanctl` through bind mounts, so the two don't share a control socket.
+
+### Results
+
+- The IKE SA is ESTABLISHED, and the child SA `lan-a-b` is INSTALLED (screenshot `part4-01-ike-established.png`).
+- A ping from 10.1.0.1 to 10.2.0.1 succeeded. The first packet was lost while the tunnel came up, which is expected with a trap start.
+- A capture filtered for ESP on the underlay showed the encrypted packets between 192.0.2.1 and 192.0.2.2. The ping contents don't appear in that capture (screenshot `part4-02-esp-capture.png`).
+- The SA packet counters rose from 2 to 6 in each direction after the ping and DNS tests.
+- **DNS check:** dnsmasq on gateway B answered `host.lab.test` with 10.2.0.50. A query sent from 10.1.0.1 reached gateway B through the tunnel, and the dnsmasq log records it (screenshot `part4-03-dns-through-tunnel.png`).
+
+### Problems and fixes
+
+- **Config syntax error.** I wrote `auth` and `id` on one line with semicolons. swanctl read the value as `psk;` and failed with "invalid value for: auth". Putting each setting on its own line fixed it.
+- **Network lost on restart.** A WSL restart cleared the namespaces and interfaces. Rebuilding them took one command block, and the config files in `/tmp` survived.
+- **Duplicate daemons in the process list.** `pgrep` listed the host's own strongSwan service next to the lab daemon. Namespaces don't hide processes, so `ip netns pids <name>` shows which process belongs to which namespace.
+
+### Limitations
+
+- The lab uses placeholder networks and a pre-shared key. It has no firewall policy on the tunnel.
+- Not tested: certificate-based authentication, a second IPsec vendor, and DNS from a client machine rather than a namespace.
+
 ## Still to do
 
-- OpenVPN and IPsec/IKEv2 comparison
+- OpenVPN comparison and an IPsec vs WireGuard write-up
 - Bandwidth and MTU tests (`iperf3`, `tc netem`)
-- MFA with Entra ID and Google Workspace
 
 ## Running it again
 
@@ -327,3 +359,4 @@ Part 3: activate `wg-server` on Windows, make sure the firewall rule exists, and
 - Make the connector dial out, so no inbound port is needed (how most commercial connectors work)
 - Put the Keycloak MFA check in front of the private app
 - Add a second client to see per-peer AllowedIPs on the connector
+
